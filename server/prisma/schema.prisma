@@ -1,0 +1,124 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum ReportStatus {
+  PENDING
+  IN_PROGRESS
+  RESOLVED
+}
+
+enum Severity {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+model User {
+  id            Int            @id @default(autoincrement())
+  name          String
+  email         String         @unique
+  passwordHash  String
+  role          Role           @default(USER)
+  createdAt     DateTime       @default(now())
+  reports       Report[]
+  votes         Vote[]
+  reportUpdates ReportUpdate[]
+  statusRequests   StatusRequest[] @relation("RequestedBy")
+  reviewedRequests StatusRequest[] @relation("ReviewedBy")
+}
+
+model Category {
+  id      Int      @id @default(autoincrement())
+  name    String   @unique
+  icon    String
+  reports Report[]
+}
+
+model Report {
+  id               Int            @id @default(autoincrement())
+  title            String
+  description      String
+  location         String
+  status           ReportStatus   @default(PENDING)
+  severity         Severity       @default(MEDIUM)
+  imageUrl         String?
+  // photo uploaded by an admin when the problem is fixed; never overwrites imageUrl
+  resolvedImageUrl String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  categoryId       Int
+  category         Category       @relation(fields: [categoryId], references: [id])
+  authorId         Int
+  author           User           @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  votes            Vote[]
+  updates          ReportUpdate[]
+  statusRequests StatusRequest[]
+
+  @@index([categoryId])
+  @@index([status])
+}
+
+model Vote {
+  id       Int    @id @default(autoincrement())
+  userId   Int
+  reportId Int
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  report   Report @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, reportId])
+}
+
+// One row per progress step shown in the report timeline.
+// Rows are only ever inserted (never edited) by createReport and the admin status change.
+model ReportUpdate {
+  id        Int          @id @default(autoincrement())
+  reportId  Int
+  report    Report       @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  // who did it; kept as null if that user account is deleted later
+  actorId   Int?
+  actor     User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  status    ReportStatus
+  message   String
+  createdAt DateTime     @default(now())
+
+  @@index([reportId, createdAt])
+}
+
+enum RequestState {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+
+model StatusRequest {
+  id          Int          @id @default(autoincrement())
+  reportId    Int
+  report      Report       @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  requesterId Int
+  requester   User         @relation("RequestedBy", fields: [requesterId], references: [id], onDelete: Cascade)
+  // สถานะใหม่ที่สมาชิกเสนอ
+  status      ReportStatus
+  message     String
+  imageUrl    String?
+  state       RequestState @default(PENDING)
+  reviewerId  Int?
+  reviewer    User?        @relation("ReviewedBy", fields: [reviewerId], references: [id], onDelete: SetNull)
+  reviewedAt  DateTime?
+  createdAt   DateTime     @default(now())
+
+  @@index([state, createdAt])
+  @@index([reportId])
+}
